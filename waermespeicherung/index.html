@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wärmespeicherung verschiedener Stoffe – Simulationsexperiment</title>
+<!--
+  Simulationsexperiment "Wärmespeicherung verschiedener Stoffe" (Physik Jg. 10)
+  Je 100 g Glas (Murmeln), Stein (Kiesel) und Stahl (Kugeln) werden im Wasserbad erwärmt
+  und dann in je 100 g Wasser gegeben. Gemessen wird der Temperaturanstieg des Wassers.
+
+  Modellparameter (nur für die Lehrkraft, werden in der Oberfläche bewusst NICHT angezeigt):
+    c_Glas = 0,84 J/(g·K), c_Stein = 0,75 J/(g·K), c_Stahl = 0,47 J/(g·K), c_Wasser = 4,18 J/(g·K)
+    Becherglas: 15 J/K, Wärmeübergang Körper→Wasser: Glas 2,0 W/K, Stein 1,5 W/K, Stahl 6,0 W/K
+    kleine Verluste an die Umgebung (0,15 W/K) und beim Umsetzen an der Luft (0,25 W/K).
+  Erwartung (T_Bad = 100 °C, T_A ≈ 20 °C): ΔT_Glas ≈ 12 K > ΔT_Stein ≈ 11 K > ΔT_Stahl ≈ 7 K.
+  Erstellt mit KI-Unterstützung, inhaltlich geprüft von der Fachlehrkraft.
+-->
+<style>
+  :root{
+    --glas:#0e9f9a; --stein:#b26b12; --stahl:#4c5bd4;
+    --ink:#1b2532; --muted:#5b6878; --line:#d9e0e8; --bg:#edf1f5; --card:#ffffff;
+    --heat:#d9480f; --heat-soft:#fff1e8; --ok:#2b8a3e;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+       background:var(--bg);color:var(--ink);overflow:hidden;-webkit-tap-highlight-color:transparent;
+       -webkit-user-select:none;user-select:none;}
+  #app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;}
+  header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line);
+         padding-top:max(8px,env(safe-area-inset-top));}
+  header .title{flex:1;min-width:0}
+  header h1{font-size:clamp(16px,2.2vw,21px);margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .tbtn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;
+        min-height:42px;padding:0 16px;font:600 14px/1 inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+  .tbtn:active{transform:translateY(1px)}
+  .tbtn[aria-pressed="true"]{background:#2a1450;color:#fff;border-color:#2a1450}
+  .tbtn .sw{width:18px;height:12px;border-radius:3px;background:linear-gradient(90deg,#0b0630,#9b1b86,#e2453b,#fa9e1c,#ffffe6)}
+  .tbtn.icon{width:42px;padding:0;justify-content:center;font-size:17px;font-family:Georgia,serif;font-style:italic}
+
+  main{display:grid;grid-template-columns:minmax(0,1fr) 370px;min-height:0}
+  #stage{position:relative;min-height:0;overflow:hidden;background:#dfe7ef}
+  #c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+  #tags{position:absolute;inset:0;pointer-events:none}
+  .tag{position:absolute;transform:translate(-50%,-100%);font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;
+       background:rgba(255,255,255,.92);border:2px solid currentColor;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+  #hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:min(620px,calc(100% - 24px));
+        background:rgba(27,37,50,.88);color:#fff;font-size:14.5px;line-height:1.35;padding:9px 16px;border-radius:12px;
+        text-align:center;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+  #hud{position:absolute;left:12px;bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+       padding-bottom:env(safe-area-inset-bottom)}
+  .seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .seg button{appearance:none;border:0;background:transparent;min-width:46px;min-height:38px;padding:0 10px;border-radius:999px;
+              font:600 14px/1 inherit;font-family:inherit;color:var(--ink);cursor:pointer}
+  .seg button.on{background:var(--ink);color:#fff}
+  .seg button:disabled{opacity:.4;cursor:default}
+  .seg .lbl{align-self:center;font-size:12px;color:var(--muted);padding:0 6px 0 10px}
+  #btnReset{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  #legend{position:absolute;right:12px;bottom:12px;background:rgba(7,5,26,.85);color:#fff;border-radius:10px;padding:8px 10px;font-size:12px;
+          font-family:ui-monospace,Consolas,monospace;display:flex;gap:8px;align-items:stretch}
+  #legend .bar{width:14px;border-radius:3px;background:linear-gradient(0deg,#0b0630,#3a0c7a 18%,#9b1b86 38%,#e2453b 58%,#fa9e1c 78%,#fde26a 92%,#ffffe6)}
+  #legend .vals{display:flex;flex-direction:column;justify-content:space-between;min-height:110px}
+  #legend[hidden]{display:none}
+  #nogl{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;color:var(--muted)}
+
+  #panel{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 16px;border-left:1px solid var(--line);background:var(--bg);
+         display:flex;flex-direction:column;gap:12px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .step h2{font-size:15.5px;margin:0 0 6px;display:flex;align-items:center;gap:9px}
+  .num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;flex:none}
+  .small{font-size:13px;color:var(--muted);margin:0 0 10px;line-height:1.4}
+  .lab{font-size:13px;font-weight:600;margin:0 0 6px}
+  .seg.wide{display:flex;width:100%;box-shadow:none}
+  .seg.wide button{flex:1}
+  .primary{appearance:none;width:100%;margin-top:10px;min-height:46px;border:0;border-radius:12px;background:var(--heat);color:#fff;
+           font:700 15px/1 inherit;font-family:inherit;cursor:pointer}
+  .primary:disabled{background:#c9d1da;color:#fff;cursor:default}
+  .bathinfo{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--heat-soft)}
+  .bathinfo span{font-size:13px;color:var(--muted)}
+  .bathinfo b{font-size:20px;font-variant-numeric:tabular-nums;color:var(--heat)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .chip{font-size:12.5px;padding:4px 9px;border-radius:999px;background:#f1f3f6;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+  .chip.ready{background:#e8f5ec;color:var(--ok);font-weight:600}
+  .dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+  .transfer{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .tr{appearance:none;border:2px solid var(--line);background:#fff;border-radius:12px;min-height:66px;padding:6px 4px;cursor:pointer;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-family:inherit;color:var(--ink)}
+  .tr b{font-size:15px;display:flex;align-items:center;gap:6px}
+  .tr small{font-size:11.5px;color:var(--muted)}
+  .tr:disabled{opacity:.45;cursor:default}
+  .tr.used{opacity:.6;border-style:dashed}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .card{border:1px solid var(--line);border-top:4px solid currentColor;border-radius:12px;padding:8px 8px 7px;background:#fff;min-width:0}
+  .card .nm{font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px}
+  .card .ds{font-size:11px;color:var(--muted);margin-top:1px}
+  .card .tv{font-size:clamp(20px,2.4vw,25px);font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink);margin:6px 0 2px;white-space:nowrap}
+  .card .tv small{font-size:13px;font-weight:600;color:var(--muted)}
+  .card .meta{font-size:11.5px;color:var(--muted);line-height:1.35;font-variant-numeric:tabular-nums}
+  .card .meta b{color:var(--ink)}
+  .chartwrap{margin-top:10px;position:relative;height:210px;border:1px solid var(--line);border-radius:12px;background:#fff}
+  #chart{position:absolute;inset:0;width:100%;height:100%}
+  .foot{font-size:11px;color:var(--muted);margin:2px 4px 0;line-height:1.4}
+
+  dialog{border:0;border-radius:16px;max-width:min(560px,calc(100vw - 32px));padding:0;box-shadow:0 20px 60px rgba(0,0,0,.3);color:var(--ink)}
+  dialog::backdrop{background:rgba(15,20,30,.45)}
+  dialog .in{padding:20px 22px;max-height:80vh;overflow:auto}
+  dialog h3{margin:0 0 8px;font-size:18px}
+  dialog h4{margin:16px 0 6px;font-size:14.5px}
+  dialog ol,dialog ul{margin:0;padding-left:20px;font-size:14px;line-height:1.5}
+  dialog p{font-size:14px;line-height:1.5;margin:6px 0}
+  dialog .close{float:right}
+  dialog .ki{font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-top:16px;padding-top:10px}
+
+  @media (orientation:portrait), (max-width:860px){
+    main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,48%)}
+    #panel{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-content:start}
+    #panel .step:last-of-type{grid-column:1/-1}
+    .foot{grid-column:1/-1}
+  }
+  @media (max-width:560px){
+    header .sub{display:none}
+    .tbtn .txt{display:none}
+    .tbtn{padding:0 12px}
+    #hint{font-size:13px}
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="title">
+      <h1>Wärmespeicherung verschiedener Stoffe</h1>
+      <div class="sub">Simulationsexperiment · Physik Jahrgang 10</div>
+    </div>
+    <button class="tbtn" id="btnThermal" aria-pressed="false" title="Wärmebildkamera ein/aus"><span class="sw"></span><span class="txt">Wärmebild</span></button>
+    <button class="tbtn" id="btnView" title="Ansicht zurücksetzen">⟲<span class="txt">Ansicht</span></button>
+    <button class="tbtn icon" id="btnInfo" title="Anleitung" aria-label="Anleitung">i</button>
+  </header>
+  <main>
+    <section id="stage">
+      <canvas id="c" aria-label="3D-Ansicht des Versuchsaufbaus"></canvas>
+      <div id="tags"></div>
+      <div id="hint"></div>
+      <div id="hud">
+        <div class="seg" id="speed" aria-label="Zeitraffer">
+          <span class="lbl">Zeit</span>
+          <button data-s="0" title="Pause">❚❚</button>
+          <button data-s="1">1×</button>
+          <button data-s="5" class="on">5×</button>
+          <button data-s="20">20×</button>
+        </div>
+        <button class="tbtn" id="btnReset">↺ Neuer Versuch</button>
+      </div>
+      <div id="legend" hidden>
+        <div class="bar"></div>
+        <div class="vals"><span id="lgMax">MAX</span><span id="lgMin">MIN</span></div>
+      </div>
+      <div id="nogl">Die 3D-Ansicht konnte nicht geladen werden. Bitte die Seite mit Internetverbindung in einem aktuellen Browser öffnen.</div>
+    </section>
+
+    <aside id="panel">
+      <div class="step">
+        <h2><span class="num">1</span>Körper erwärmen</h2>
+        <p class="small">Je 100 g Glas, Stein und Stahl liegen in Drahtkörben in einem Wasserbad auf der Heizplatte.</p>
+        <p class="lab">Temperatur des Wasserbads</p>
+        <div class="seg wide" id="bathSel">
+          <button data-t="60">60 °C</button>
+          <button data-t="80">80 °C</button>
+          <button data-t="100" class="on">100 °C</button>
+        </div>
+        <button class="primary" id="btnHeat">Heizplatte einschalten</button>
+        <div class="bathinfo"><span>Thermometer Wasserbad</span><b id="bathT">20,0 °C</b></div>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <div class="step">
+        <h2><span class="num">2</span>Körper ins Wasser geben</h2>
+        <p class="small">Jedes Becherglas enthält 100 g Wasser. Lies vorher die Anfangstemperatur ab! Du kannst auch direkt auf einen Korb tippen.</p>
+        <div class="transfer" id="transfer"></div>
+      </div>
+
+      <div class="step">
+        <h2><span class="num">3</span>Temperatur des Wassers messen</h2>
+        <div class="cards" id="cards"></div>
+        <div class="chartwrap"><canvas id="chart"></canvas></div>
+      </div>
+      <p class="foot">Vereinfachtes physikalisches Modell. Erstellt mit KI-Unterstützung, inhaltlich geprüft von der Fachlehrkraft.</p>
+    </aside>
+  </main>
+</div>
+
+<dialog id="info">
+  <div class="in">
+    <button class="tbtn close" id="infoClose">Schließen</button>
+    <h3>Anleitung</h3>
+    <h4>So gehst du vor</h4>
+    <ol>
+      <li>Wähle die Temperatur des Wasserbads und schalte die Heizplatte ein.</li>
+      <li>Warte, bis alle drei Körper die Temperatur des Wasserbads angenommen haben (grünes Häkchen).</li>
+      <li>Lies die <b>Anfangstemperatur T<sub>A</sub></b> des Wassers im Becherglas ab – <i>bevor</i> du den Körper hineingibst.</li>
+      <li>Gib die Körper nacheinander in ihr Becherglas (Knopf oder Korb antippen).</li>
+      <li>Beobachte das Thermometer und notiere die <b>höchste Temperatur T<sub>E</sub></b> (Anzeige „Max“).</li>
+    </ol>
+    <h4>Bedienung</h4>
+    <ul>
+      <li>Mit einem Finger ziehen: Aufbau drehen. Mit zwei Fingern: zoomen und verschieben.</li>
+      <li>„Zeit“: Pause, Echtzeit (1×) oder Zeitraffer (5×, 20×).</li>
+      <li>„Wärmebild“: zeigt den Aufbau wie durch eine Wärmebildkamera.</li>
+      <li>„Neuer Versuch“: alles zurück auf Anfang.</li>
+    </ul>
+    <h4>Hinweis</h4>
+    <p>Die Simulation beruht auf einem vereinfachten physikalischen Modell. Kleine Wärmeverluste an die Umgebung sind berücksichtigt – wie im echten Experiment.</p>
+    <p class="ki">Erstellt mit KI-Unterstützung, inhaltlich geprüft von der Fachlehrkraft.</p>
+  </div>
+</dialog>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* ================= Physik ================= */
+const ROOM = 20.0;
+const M_BODY = 100, M_WATER = 100, C_WATER = 4.18, C_BEAKER = 15;
+const H_ENV = 0.15, H_AIR = 0.25, BATH_RATE = 2.0, BATH_FAST = 4;
+const MATS = [
+  { id:'glas',  name:'Glas',  desc:'Glasmurmeln · 100 g',  c:0.84, h:2.0, color:'#0e9f9a', x:-11, bx:-5.2 },
+  { id:'stein', name:'Stein', desc:'Kieselsteine · 100 g', c:0.75, h:1.5, color:'#b26b12', x:0,   bx:0    },
+  { id:'stahl', name:'Stahl', desc:'Stahlkugeln · 100 g',  c:0.47, h:6.0, color:'#4c5bd4', x:11,  bx:5.2  },
+];
+const CW = M_WATER*C_WATER + C_BEAKER;
+
+const S = { bathTarget:100, bathT:ROOM, heating:false, speed:5, thermal:false, beakers:[] };
+
+const fmt = (v,d=1) => v.toFixed(d).replace('.', ',');
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const ease = t => t<0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
+
+function newRun(){
+  S.bathT = ROOM; S.heating = false;
+  S.beakers = MATS.map(m => ({
+    m, Tw: Math.round((19.4 + Math.random()*1.2)*10)/10, Tb: ROOM,
+    loc:'bath', anim:null, tIn:0, nextRec:0, data:[], max:-Infinity, done:false, splashed:false,
+  }));
+}
+const isReady = b => S.heating && S.bathT >= S.bathTarget - 0.01 && Math.abs(b.Tb - S.bathTarget) < 0.5;
+
+function simStep(dt){
+  if (S.heating) S.bathT = Math.min(S.bathTarget, S.bathT + BATH_RATE*dt*BATH_FAST);
+  for (const b of S.beakers){
+    const Cb = M_BODY*b.m.c;
+    if (b.loc === 'bath'){
+      const k = b.m.h*2;
+      b.Tb += (S.bathT - b.Tb)*(1 - Math.exp(-k*dt*BATH_FAST/Cb));
+    } else if (b.loc === 'beaker'){
+      const q = b.m.h*(b.Tb - b.Tw)*dt;
+      b.Tb -= q/Cb; b.Tw += q/CW;
+      b.Tw -= H_ENV*(b.Tw - ROOM)*dt/CW;
+      b.tIn += dt;
+      if (b.tIn >= b.nextRec && b.tIn <= 900){ b.data.push([b.tIn, b.Tw]); b.nextRec += 0.5; }
+      const shown = Math.round(b.Tw*10)/10;
+      if (shown > b.max) b.max = shown;
+      if (!b.done && ((b.tIn > 40 && b.Tw < b.max - 0.06) || b.tIn > 600)) b.done = true;
+    }
+  }
+}
+
+/* ================= Szene ================= */
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('c');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias:true }); }
+catch(e){ document.getElementById('nogl').style.display='flex'; throw e; }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+const scene = new THREE.Scene();
+const BG_NORMAL = new THREE.Color('#dfe7ef'), BG_THERMAL = new THREE.Color('#07051a');
+scene.background = BG_NORMAL;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 600);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 15; controls.maxDistance = 160;
+controls.maxPolarAngle = Math.PI*0.47;
+controls.target.set(1.5, 4, -3);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+sun.position.set(22, 48, 30); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left:-45, right:45, top:45, bottom:-45, near:5, far:130 });
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+
+const setT = (o, fn) => { o.userData.T = fn; return o; };
+
+function woodTexture(){
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#cfae84'; g.fillRect(0,0,512,512);
+  for (let i=0;i<160;i++){
+    g.strokeStyle = `rgba(${110+Math.random()*50|0},${75+Math.random()*30|0},${40+Math.random()*20|0},${0.05+Math.random()*0.12})`;
+    g.lineWidth = 1 + Math.random()*3;
+    g.beginPath(); const y = Math.random()*512; g.moveTo(0,y);
+    for (let x=0;x<=512;x+=32) g.lineTo(x, y + Math.sin(x/70 + i)*5);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3,2); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const table = new THREE.Mesh(new THREE.BoxGeometry(160, 3, 100), new THREE.MeshStandardMaterial({ map:woodTexture(), roughness:0.8 }));
+table.position.y = -1.5; table.receiveShadow = true; scene.add(table);
+
+const glassMat = new THREE.MeshPhysicalMaterial({ color:0xf4fbff, roughness:0.05, metalness:0, transparent:true, opacity:0.13,
+  side:THREE.DoubleSide, depthWrite:false, clearcoat:0.4, envMapIntensity:0.7 });
+const steelMat = new THREE.MeshStandardMaterial({ color:0xc5cbd3, metalness:1, roughness:0.25 });
+const darkMat  = new THREE.MeshStandardMaterial({ color:0x2e3742, metalness:0.3, roughness:0.5 });
+const standMat = new THREE.MeshStandardMaterial({ color:0x4a525c, metalness:0.7, roughness:0.35 });
+
+function makeBeaker(ri, H){
+  const w = 0.15;
+  const pts = [[0,0],[ri+w,0],[ri+w,H],[ri+w+0.14,H+0.06],[ri+w+0.06,H+0.2],[ri,H],[ri,0.25],[0,0.25]].map(p=>new THREE.Vector2(p[0],p[1]));
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 64), glassMat);
+  m.renderOrder = 3; m.userData.thermOpacity = 0.93;
+  return m;
+}
+function makeWater(r){
+  const g = new THREE.CylinderGeometry(r, r, 1, 64); g.translate(0, 0.5, 0);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color:0x3f9be0, transparent:true, opacity:0.42, roughness:0.1, depthWrite:false, envMapIntensity:0.5 }));
+  m.renderOrder = 2; return m;
+}
+
+/* ---- Becherglas-Geometrie ---- */
+const BK = { ri:3.4, H:7.6, base:0.25 };
+const BK_AREA = Math.PI*BK.ri*BK.ri;
+const BZ = 7;
+const BATH = { x:0, z:-16, y:3.3, ri:8.5, H:11, water:6.8 };
+const BATH_BASE = BATH.y + 0.25;
+const BATH_AREA = Math.PI*BATH.ri*BATH.ri;
+
+/* ---- LCD-Anzeigen ---- */
+function makeLCD(w, h){
+  const c = document.createElement('canvas'); c.width = 320; c.height = 140;
+  const g = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  let last = null;
+  const set = v => {
+    const s = fmt(v,1); if (s === last) return; last = s;
+    g.fillStyle = '#c3d6a6'; g.fillRect(0,0,320,140);
+    g.fillStyle = 'rgba(0,0,0,.06)'; g.fillRect(0,0,320,10);
+    g.fillStyle = '#1b2610';
+    g.font = 'bold 86px ui-monospace, Consolas, "Courier New", monospace';
+    g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(s, 236, 78);
+    g.font = 'bold 38px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText('°C', 244, 54);
+    tex.needsUpdate = true;
+  };
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map:tex, toneMapped:false }));
+  return { mesh, set };
+}
+function makeThermometer(len, getT){
+  const g = new THREE.Group();
+  const probe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, len, 12), steelMat);
+  probe.position.y = len/2; probe.castShadow = true; setT(probe, getT); g.add(probe);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(3.7, 2.3, 0.8), darkMat);
+  box.position.set(1.75, len + 1.1, 0); box.castShadow = true; g.add(box);
+  const lcd = makeLCD(3.1, 1.36);
+  lcd.mesh.position.set(1.75, len + 1.33, 0.41); g.add(lcd.mesh);
+  for (let i=0;i<2;i++){
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.17,0.1,16), new THREE.MeshStandardMaterial({ color: i? 0xd9480f : 0x9aa5b1 }));
+    btn.rotation.x = Math.PI/2; btn.position.set(1.25 + i*1.0, len + 0.3, 0.42); g.add(btn);
+  }
+  return { group:g, lcd };
+}
+function makeStand(h, armLen){
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.45, 3.4), standMat); base.position.y = 0.22; base.castShadow = base.receiveShadow = true; g.add(base);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, h, 14), steelMat); rod.position.set(0, h/2, 0); rod.castShadow = true; g.add(rod);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, armLen, 10), steelMat);
+  arm.rotation.x = Math.PI/2; arm.position.set(0, h - 1.2, armLen/2); arm.castShadow = true; g.add(arm);
+  const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), standMat); clamp.position.set(0, h - 1.2, armLen); g.add(clamp);
+  const muff = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), standMat); muff.position.set(0, h - 1.2, 0); g.add(muff);
+  return g;
+}
+
+/* ---- Proben in Drahtkörben ---- */
+function rng(seed){ let s = seed; return () => (s = (s*16807) % 2147483647, (s-1)/2147483646); }
+function pack(items, R, rand){
+  // "Schüttung": jedes Teil fällt an die tiefste mögliche Stelle (Raster-Suche)
+  const placed = [], STEP = 0.09;
+  for (const it of items){
+    let best = null; const Rc = Math.max(0, R - it.r);
+    for (let x = -Rc; x <= Rc; x += STEP) for (let z = -Rc; z <= Rc; z += STEP){
+      if (x*x + z*z > Rc*Rc) continue;
+      let y = it.h;
+      for (const p of placed){
+        const dx = x-p.x, dz = z-p.z, dd = dx*dx+dz*dz, s = it.r + p.r;
+        if (dd < s*s) y = Math.max(y, p.y + (it.h + p.h)*Math.sqrt(1 - dd/(s*s)));
+      }
+      const score = y + rand()*0.015;
+      if (!best || score < best.score) best = { ...it, x, y, z, score };
+    }
+    placed.push(best);
+  }
+  return placed;
+}
+function pebbleGeo(rand){
+  let g = new THREE.IcosahedronGeometry(1, 3);
+  g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g);
+  const p = g.attributes.position, v = new THREE.Vector3(), a = rand()*10, b = rand()*10;
+  for (let i=0;i<p.count;i++){
+    v.fromBufferAttribute(p, i);
+    v.multiplyScalar(1 + 0.07*Math.sin(v.x*3+a)*Math.cos(v.y*4+b) + 0.05*Math.sin(v.z*5+a*b));
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals(); return g;
+}
+const BASKET_R = 3.05;
+function makeSample(m, b, seed){
+  const g = new THREE.Group(), rand = rng(seed), getTb = () => b.Tb;
+  let placed = [];
+  if (m.id === 'glas'){
+    const r = 0.55; placed = pack(Array.from({length:57}, () => ({ r, h:r })), BASKET_R - 0.15, rand);
+    const geo = new THREE.SphereGeometry(r, 22, 16);
+    const tints = [0x3fbf9a, 0x4aa8d8, 0x6cc76a, 0x2f9f8f];
+    placed.forEach((p,i) => {
+      const mat = new THREE.MeshPhysicalMaterial({ color:tints[i%4], roughness:0.05, transparent:true, opacity:0.88, clearcoat:1, envMapIntensity:1.2 });
+      const s = new THREE.Mesh(geo, mat); s.position.set(p.x, p.y + 0.04, p.z); s.castShadow = true; setT(s, getTb); g.add(s);
+    });
+  } else if (m.id === 'stahl'){
+    const r = 0.55; placed = pack(Array.from({length:18}, () => ({ r, h:r })), BASKET_R - 0.15, rand);
+    const geo = new THREE.SphereGeometry(r, 24, 18);
+    const mat = new THREE.MeshStandardMaterial({ color:0xd0d5dc, metalness:1, roughness:0.18 });
+    placed.forEach(p => { const s = new THREE.Mesh(geo, mat); s.position.set(p.x, p.y + 0.04, p.z); s.castShadow = true; setT(s, getTb); g.add(s); });
+  } else {
+    const cols = [0x6e6a62, 0x857a68, 0x55524e, 0x947f62, 0x5f564b, 0x7a746c];
+    const items = Array.from({length:18}, () => {
+      const sx = 1.15 + 0.25*rand(), sy = 0.62 + 0.18*rand(), sz = 0.95 + 0.25*rand();
+      const k = Math.cbrt((M_BODY/2.65/18) / (4/3*Math.PI*sx*sy*sz));
+      return { r: k*Math.max(sx,sz)*0.86, h: k*sy, s:[sx*k, sy*k, sz*k] };
+    });
+    placed = pack(items, BASKET_R - 0.15, rand);
+    placed.forEach((p,i) => {
+      const s = new THREE.Mesh(pebbleGeo(rand), new THREE.MeshStandardMaterial({ color:cols[i%cols.length], roughness:0.88 }));
+      s.scale.set(...p.s); s.rotation.y = rand()*Math.PI; s.position.set(p.x, p.y + 0.04, p.z); s.castShadow = true; setT(s, getTb); g.add(s);
+    });
+  }
+  const pileH = Math.max(...placed.map(p => p.y + p.h)) + 0.04;
+  const H = pileH + 0.3;
+  const wireMat = new THREE.MeshStandardMaterial({ color:0x8f969e, metalness:0.7, roughness:0.4, wireframe:true });
+  const wire = new THREE.Mesh(new THREE.CylinderGeometry(BASKET_R, BASKET_R, H, 20, Math.max(3, Math.round(H/0.55)), true), wireMat);
+  wire.position.y = H/2; setT(wire, getTb); g.add(wire);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(BASKET_R, 20, 0, Math.PI*2), wireMat);
+  bottom.rotation.x = -Math.PI/2; bottom.position.y = 0.02; setT(bottom, getTb); g.add(bottom);
+  const rimMat = new THREE.MeshStandardMaterial({ color:0x9aa1a8, metalness:0.8, roughness:0.35 });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(BASKET_R, 0.07, 8, 48), rimMat);
+  rim.rotation.x = Math.PI/2; rim.position.y = H; setT(rim, getTb); g.add(rim);
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-BASKET_R, H, 0), new THREE.Vector3(0, H + 4.2, 0), new THREE.Vector3(BASKET_R, H, 0));
+  const bail = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.055, 6), rimMat); bail.castShadow = true; setT(bail, getTb); g.add(bail);
+  const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 11, 6), new THREE.MeshStandardMaterial({ color:0xf1e6cf, roughness:0.9 }));
+  thread.position.y = H + 2.1 + 5.5; setT(thread, () => ROOM + (b.Tb - ROOM)*0.25); g.add(thread);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.06, 6, 20), thread.material);
+  loop.position.y = H + 2.1 + 11.4; setT(loop, () => ROOM); g.add(loop);
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, H + 6, 12), new THREE.MeshBasicMaterial({ visible:false }));
+  hit.position.y = (H + 6)/2; hit.userData.noThermal = true; hit.userData.idx = MATS.indexOf(m); g.add(hit);
+  return { group:g, H, pileH, vol: M_BODY/({glas:2.5, stein:2.65, stahl:7.85}[m.id]), hit };
+}
+
+/* ---- Namensschilder auf dem Tisch ---- */
+function makeCard(m){
+  const c = document.createElement('canvas'); c.width = 512; c.height = 190;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0,0,512,190);
+  g.fillStyle = m.color; g.fillRect(0,0,26,190);
+  g.fillStyle = '#1b2532'; g.font = 'bold 92px system-ui, sans-serif'; g.textBaseline = 'alphabetic'; g.fillText(m.name, 56, 104);
+  g.fillStyle = '#5b6878'; g.font = '38px system-ui, sans-serif'; g.fillText(m.desc, 58, 160);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const grp = new THREE.Group();
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 2.3), new THREE.MeshStandardMaterial({ map:t, roughness:0.7 }));
+  const back = new THREE.Mesh(new THREE.BoxGeometry(6.3, 2.4, 0.06), new THREE.MeshStandardMaterial({ color:0xf3f3f3 }));
+  back.position.z = -0.04; front.castShadow = back.castShadow = true;
+  grp.add(back, front);
+  grp.rotation.x = -0.95; grp.position.set(m.x, 0.95, BZ + 5);
+  return grp;
+}
+
+/* ---- Aufbau erstellen ---- */
+newRun();
+const B3 = [];   // 3D-Objekte je Becherglas
+const marks = [];
+MATS.forEach((m, i) => {
+  const b = S.beakers[i];
+  const beaker = makeBeaker(BK.ri, BK.H); beaker.position.set(m.x, 0, BZ);
+  setT(beaker, () => S.beakers[i].Tw); scene.add(beaker);
+  for (const ml of [50,100,150,200]){
+    const y = BK.base + ml/BK_AREA;
+    const mark = new THREE.Mesh(new THREE.BoxGeometry(ml%100 ? 0.6 : 1.0, 0.05, 0.02), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.75 }));
+    mark.position.set(m.x - 0.9, y, BZ + BK.ri + 0.17); mark.userData.noThermal = true; marks.push(mark); scene.add(mark);
+  }
+  const water = makeWater(BK.ri - 0.02); water.position.set(m.x, BK.base, BZ);
+  setT(water, () => S.beakers[i].Tw); scene.add(water);
+  const th = makeThermometer(13.2, () => S.beakers[i].Tw);
+  th.group.position.set(m.x + 3.23, BK.base + 0.2, BZ); scene.add(th.group);
+  const stand = makeStand(15.5, 6.5); stand.position.set(m.x + 3.23, 0, BZ - 6.5); scene.add(stand);
+  scene.add(makeCard(m));
+  const smp = makeSample(m, b, 1234 + i*977);
+  scene.add(smp.group);
+  const ripple = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0, depthWrite:false }));
+  ripple.rotation.x = -Math.PI/2; ripple.userData.noThermal = true; ripple.position.set(m.x, 0, BZ); scene.add(ripple);
+  B3.push({ beaker, water, th, smp, ripple, rippleT:9 });
+});
+
+/* ---- Wasserbad auf Heizplatte ---- */
+const hot = new THREE.Group(); hot.position.set(BATH.x, 0, BATH.z); scene.add(hot);
+const hpBody = new THREE.Mesh(new THREE.BoxGeometry(21, 3, 21), new THREE.MeshStandardMaterial({ color:0xe8ebef, roughness:0.5 }));
+hpBody.position.y = 1.5; hpBody.castShadow = hpBody.receiveShadow = true; hot.add(hpBody);
+const plateMat = new THREE.MeshStandardMaterial({ color:0x2a2a2a, roughness:0.6, emissive:0xff3300, emissiveIntensity:0 });
+const plate = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.3, 64), plateMat);
+plate.position.y = 3.15; plate.receiveShadow = true; hot.add(plate);
+setT(plate, () => S.heating ? Math.min(S.bathT + 30, 140) : ROOM);
+const knob = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.8, 24), darkMat);
+knob.rotation.x = Math.PI/2; knob.position.set(-5, 1.5, 10.8); hot.add(knob);
+const lampMat = new THREE.MeshStandardMaterial({ color:0x551100, emissive:0xff2200, emissiveIntensity:0 });
+const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), lampMat); lamp.position.set(4, 1.6, 10.6); hot.add(lamp);
+
+const bathBeaker = makeBeaker(BATH.ri, BATH.H); bathBeaker.position.set(BATH.x, BATH.y, BATH.z);
+setT(bathBeaker, () => S.bathT); scene.add(bathBeaker);
+const bathWater = makeWater(BATH.ri - 0.03); bathWater.position.set(BATH.x, BATH_BASE, BATH.z);
+setT(bathWater, () => S.bathT); scene.add(bathWater);
+const bathTh = makeThermometer(12.5, () => S.bathT);
+bathTh.group.position.set(BATH.x - 1.5, BATH_BASE + 0.3, BATH.z - 6.6); scene.add(bathTh.group);
+const bathStand = makeStand(15.2, 5.5); bathStand.position.set(BATH.x - 1.5, 0, BATH.z - 12.1); scene.add(bathStand);
+
+/* ---- Dampf & Blasen ---- */
+function softTex(){
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c);
+}
+const steamTex = softTex();
+const steam = Array.from({length:34}, () => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:steamTex, transparent:true, opacity:0, depthWrite:false }));
+  s.userData = { life:0, max:1, noThermal:true }; s.visible = false; scene.add(s); return s;
+});
+const bubbleMat = new THREE.MeshStandardMaterial({ color:0xffffff, transparent:true, opacity:0.55, roughness:0.1 });
+const bubbleGeo = new THREE.SphereGeometry(0.18, 8, 6);
+const bubbles = Array.from({length:50}, () => {
+  const s = new THREE.Mesh(bubbleGeo, bubbleMat); s.visible = false; s.userData = { v:0, noThermal:true, active:false }; scene.add(s); return s;
+});
+let steamAcc = 0, bubbleAcc = 0;
+
+/* ---- Positionen der Körbe ---- */
+const bathPos = i => new THREE.Vector3(BATH.x + MATS[i].bx, BATH_BASE + 0.03, BATH.z);
+const beakerPos = i => new THREE.Vector3(MATS[i].x, BK.base + 0.01, BZ);
+function placeAll(){ S.beakers.forEach((b,i) => B3[i].smp.group.position.copy(b.loc === 'beaker' ? beakerPos(i) : bathPos(i))); }
+placeAll();
+
+/* ---- Umsetzen (Animation) ---- */
+const LIFT_Y = 21;
+function samplePath(i, t){
+  const p0 = bathPos(i), p3 = beakerPos(i);
+  const T1 = 0.9, T2 = 2.2, T3 = 3.3;
+  if (t < T1){ const u = ease(t/T1); return new THREE.Vector3(p0.x, p0.y + (LIFT_Y - p0.y)*u, p0.z); }
+  if (t < T2){ const u = ease((t-T1)/(T2-T1));
+    return new THREE.Vector3(p0.x + (p3.x-p0.x)*u, LIFT_Y + Math.sin(Math.PI*u)*1.5, p0.z + (p3.z-p0.z)*u); }
+  const u = ease(Math.min(1,(t-T2)/(T3-T2)));
+  return new THREE.Vector3(p3.x, LIFT_Y + (p3.y - LIFT_Y)*u, p3.z);
+}
+const ANIM_LEN = 3.3;
+function transfer(i){
+  const b = S.beakers[i];
+  if (b.loc !== 'bath' || !isReady(b) || S.beakers.some(x => x.loc === 'moving')) return;
+  b.loc = 'moving'; b.anim = { t:0 }; b.splashed = false;
+  updateUI(true);
+}
+
+/* ================= Wärmebild ================= */
+const PAL = [[0,'#0b0630'],[0.18,'#3a0c7a'],[0.38,'#9b1b86'],[0.58,'#e2453b'],[0.78,'#fa9e1c'],[0.92,'#fde26a'],[1,'#ffffe6']]
+  .map(([t,c]) => [t, new THREE.Color(c)]);
+function pal(t, out){
+  t = clamp(t, 0, 1);
+  for (let i=1;i<PAL.length;i++) if (t <= PAL[i][0]){ const [t0,c0] = PAL[i-1], [t1,c1] = PAL[i]; return out.copy(c0).lerp(c1, (t-t0)/(t1-t0)); }
+  return out.copy(PAL[PAL.length-1][1]);
+}
+let thermalItems = [];
+function setThermal(on){
+  S.thermal = on; thermalItems = [];
+  scene.background = on ? BG_THERMAL : BG_NORMAL;
+  scene.traverse(o => {
+    if (!o.isMesh || o.userData.noThermal) return;
+    if (on){
+      if (!o.userData.normalMat) o.userData.normalMat = o.material;
+      if (!o.userData.thermalMat){
+        const op = { color:0x000000, toneMapped:false, wireframe: !!o.material.wireframe };
+        if (o.userData.thermOpacity){ op.transparent = true; op.opacity = o.userData.thermOpacity; op.depthWrite = false; op.side = THREE.DoubleSide; }
+        o.userData.thermalMat = new THREE.MeshBasicMaterial(op);
+      }
+      o.material = o.userData.thermalMat; thermalItems.push(o);
+    } else if (o.userData.normalMat) o.material = o.userData.normalMat;
+  });
+  for (const s of steam) if (on) s.visible = false;
+  for (const s of bubbles) if (on) s.visible = false;
+  B3.forEach(x => x.ripple.visible = !on);
+  marks.forEach(x => x.visible = !on);
+  document.getElementById('legend').hidden = !on;
+  const btn = document.getElementById('btnThermal'); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+function updateThermalColors(){
+  // Automatische Skalierung wie bei einer Wärmebildkamera: sobald ein Körper im Becherglas ist,
+  // wird auf die Bechergläser skaliert (Wasserbad und Heizplatte erscheinen dann übersteuert hell).
+  let tmax = 30, tmin = ROOM - 1.5;
+  if (S.beakers.some(b => b.loc === 'beaker')){
+    for (const b of S.beakers) tmax = Math.max(tmax, b.Tw + 2);
+  } else {
+    for (const b of S.beakers) tmax = Math.max(tmax, b.Tw, b.Tb);
+    tmax = Math.max(tmax, S.bathT);
+    if (S.heating) tmax = Math.max(tmax, Math.min(S.bathT + 30, 140));
+  }
+  tmax = Math.ceil(tmax + 1);
+  for (const o of thermalItems){ const T = o.userData.T ? o.userData.T() : ROOM; pal((T - tmin)/(tmax - tmin), o.material.color); }
+  document.getElementById('lgMax').textContent = 'MAX ' + fmt(tmax,1) + ' °C';
+  document.getElementById('lgMin').textContent = 'MIN ' + fmt(tmin,1) + ' °C';
+}
+
+/* ================= Oberfläche ================= */
+const $ = s => document.querySelector(s);
+const elTags = $('#tags'), elHint = $('#hint');
+const tags = MATS.map(m => { const d = document.createElement('div'); d.className = 'tag'; d.style.color = m.color; d.textContent = m.name; elTags.appendChild(d); return d; });
+const bathTag = document.createElement('div'); bathTag.className = 'tag'; bathTag.style.color = '#d9480f'; bathTag.textContent = 'Wasserbad'; elTags.appendChild(bathTag);
+
+$('#chips').innerHTML = MATS.map((m,i) => `<span class="chip" data-i="${i}"><span class="dot" style="background:${m.color}"></span><span>${m.name}</span><span class="st">–</span></span>`).join('');
+$('#transfer').innerHTML = MATS.map((m,i) => `<button class="tr" data-i="${i}" style="border-color:${m.color}40"><b><span class="dot" style="background:${m.color}"></span>${m.name}</b><small>→ ins Becherglas</small></button>`).join('');
+$('#cards').innerHTML = MATS.map((m,i) => `<div class="card" data-i="${i}" style="color:${m.color}"><div class="nm"><span class="dot" style="background:${m.color}"></span><span style="color:var(--ink)">${m.name}</span></div><div class="ds">${m.desc}</div><div class="tv">–</div><div class="meta">–</div></div>`).join('');
+const chipEls = [...document.querySelectorAll('.chip')], trEls = [...document.querySelectorAll('.tr')], cardEls = [...document.querySelectorAll('.card')];
+trEls.forEach(el => el.addEventListener('click', () => transfer(+el.dataset.i)));
+
+document.querySelectorAll('#bathSel button').forEach(btn => btn.addEventListener('click', () => {
+  if (S.heating) return;
+  S.bathTarget = +btn.dataset.t;
+  document.querySelectorAll('#bathSel button').forEach(x => x.classList.toggle('on', x === btn));
+  updateUI(true);
+}));
+$('#btnHeat').addEventListener('click', () => { if (!S.heating){ S.heating = true; updateUI(true); } });
+document.querySelectorAll('#speed button').forEach(btn => btn.addEventListener('click', () => {
+  S.speed = +btn.dataset.s;
+  document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === btn));
+}));
+$('#btnThermal').addEventListener('click', () => setThermal(!S.thermal));
+$('#btnView').addEventListener('click', () => fitCamera(true));
+$('#btnInfo').addEventListener('click', () => $('#info').showModal());
+$('#infoClose').addEventListener('click', () => $('#info').close());
+$('#info').addEventListener('click', e => { if (e.target.id === 'info') $('#info').close(); });
+$('#btnReset').addEventListener('click', () => {
+  if (S.beakers.some(b => b.loc !== 'bath') && !confirm('Neuen Versuch starten? Die bisherigen Messwerte werden gelöscht.')) return;
+  newRun(); placeAll();
+  document.querySelectorAll('#bathSel button').forEach(x => x.disabled = false);
+  updateUI(true); drawChart();
+});
+
+function hintText(){
+  const B = S.beakers;
+  if (!S.heating) return 'Wähle die Temperatur des Wasserbads und schalte die Heizplatte ein.';
+  if (B.some(b => b.loc === 'moving')) return 'Der Korb wird in das Becherglas gesetzt …';
+  if (B.every(b => b.loc === 'bath')){
+    if (!B.some(isReady)) return 'Das Wasserbad wird erhitzt. Warte, bis die Körper die Temperatur des Wasserbads angenommen haben.';
+    return 'Lies die Anfangstemperaturen T<sub>A</sub> des Wassers ab. Gib dann die Körper nacheinander ins Wasser.';
+  }
+  if (B.every(b => b.done)) return 'Alle Messungen sind abgeschlossen. Vergleiche die Temperaturänderungen ΔT.';
+  if (B.some(b => b.loc === 'beaker' && !b.done)) return 'Beobachte das Thermometer und notiere die höchste Temperatur T<sub>E</sub>.';
+  return 'Gib den nächsten Körper ins Wasser – notiere vorher T<sub>A</sub>!';
+}
+let lastHint = '';
+function updateUI(force){
+  $('#bathT').textContent = fmt(S.bathT,1) + ' °C';
+  const heatBtn = $('#btnHeat');
+  heatBtn.disabled = S.heating;
+  heatBtn.textContent = S.heating ? (S.bathT >= S.bathTarget - 0.01 ? `Heizplatte hält ${S.bathTarget} °C` : 'Heizplatte heizt …') : 'Heizplatte einschalten';
+  document.querySelectorAll('#bathSel button').forEach(x => x.disabled = S.heating);
+  const moving = S.beakers.some(b => b.loc === 'moving');
+  S.beakers.forEach((b,i) => {
+    const chip = chipEls[i], st = chip.querySelector('.st');
+    if (b.loc !== 'bath'){ chip.className = 'chip'; st.textContent = 'im Becherglas'; }
+    else if (!S.heating){ chip.className = 'chip'; st.textContent = 'kalt'; }
+    else if (isReady(b)){ chip.className = 'chip ready'; st.textContent = '✓ bereit'; }
+    else { chip.className = 'chip'; st.textContent = 'wird erwärmt …'; }
+    const tr = trEls[i];
+    tr.disabled = !(b.loc === 'bath' && isReady(b) && !moving);
+    tr.classList.toggle('used', b.loc !== 'bath');
+    tr.querySelector('small').textContent = b.loc === 'beaker' ? 'im Becherglas ✓' : b.loc === 'moving' ? 'wird umgesetzt …' : (!S.heating ? 'erst erwärmen' : isReady(b) ? '→ ins Becherglas' : 'wird erwärmt …');
+    const card = cardEls[i];
+    card.querySelector('.tv').innerHTML = fmt(b.Tw,1) + ' <small>°C</small>';
+    card.querySelector('.meta').innerHTML = b.loc === 'beaker'
+      ? `t = ${Math.floor(b.tIn)} s<br>Max: <b>${fmt(b.max,1)} °C</b>`
+      : (b.loc === 'moving' ? 'Korb wird eingesetzt …<br>&nbsp;' : 'Körper noch nicht<br>im Wasser');
+  });
+  const h = hintText(); if (h !== lastHint){ elHint.innerHTML = h; lastHint = h; }
+}
+
+/* ---- Diagramm ---- */
+const chart = $('#chart');
+function drawChart(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = chart.clientWidth, h = chart.clientHeight; if (!w || !h) return;
+  if (chart.width !== Math.round(w*dpr) || chart.height !== Math.round(h*dpr)){ chart.width = Math.round(w*dpr); chart.height = Math.round(h*dpr); }
+  const g = chart.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const L = 40, R = 12, T = 22, Bm = 30, pw = w - L - R, ph = h - T - Bm;
+  const series = S.beakers.filter(b => b.data.length);
+  let tEnd = 120, yMin = Infinity, yMax = -Infinity;
+  S.beakers.forEach(b => { yMin = Math.min(yMin, b.Tw); yMax = Math.max(yMax, b.Tw); });
+  series.forEach(b => { tEnd = Math.max(tEnd, b.data[b.data.length-1][0]); b.data.forEach(d => { yMin = Math.min(yMin, d[1]); yMax = Math.max(yMax, d[1]); }); });
+  tEnd = Math.ceil(tEnd/60)*60;
+  yMin = Math.floor(yMin - 1); yMax = Math.ceil(yMax + 1);
+  if (yMax - yMin < 10) yMax = yMin + 10;
+  const ystep = (yMax - yMin) > 30 ? 5 : (yMax - yMin) > 14 ? 4 : 2;
+  yMin = Math.floor(yMin/ystep)*ystep; yMax = Math.ceil(yMax/ystep)*ystep;
+  const X = t => L + t/tEnd*pw, Y = v => T + (1 - (v - yMin)/(yMax - yMin))*ph;
+  g.font = '11px system-ui, sans-serif'; g.fillStyle = '#5b6878'; g.strokeStyle = '#e6ebf0'; g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = yMin; v <= yMax + 1e-6; v += ystep){ g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(L+pw, Y(v)); g.stroke(); g.fillText(v, L - 6, Y(v)); }
+  const xstep = tEnd <= 180 ? 30 : tEnd <= 420 ? 60 : 120;
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (let t = 0; t <= tEnd + 1e-6; t += xstep){ g.beginPath(); g.moveTo(X(t), T); g.lineTo(X(t), T+ph); g.stroke(); g.fillText(t, X(t), T + ph + 5); }
+  g.strokeStyle = '#9aa5b1'; g.beginPath(); g.moveTo(L, T); g.lineTo(L, T+ph); g.lineTo(L+pw, T+ph); g.stroke();
+  g.fillStyle = '#1b2532'; g.font = '600 11.5px system-ui, sans-serif';
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText('T in °C', 4, 13);
+  g.textAlign = 'right'; g.fillText('t in s (nach dem Eintauchen)', L + pw, h - 3);
+  if (!series.length){
+    g.fillStyle = '#8693a1'; g.font = '13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Noch keine Messwerte', L + pw/2, T + ph/2); return;
+  }
+  for (const b of series){
+    g.strokeStyle = b.m.color; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+    b.data.forEach((d,k) => k ? g.lineTo(X(d[0]), Y(d[1])) : g.moveTo(X(d[0]), Y(d[1])));
+    g.stroke();
+    const last = b.data[b.data.length-1];
+    g.fillStyle = b.m.color; g.beginPath(); g.arc(X(last[0]), Y(last[1]), 3.5, 0, Math.PI*2); g.fill();
+  }
+  let lx = L + 8;
+  g.font = '600 11.5px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  for (const b of S.beakers){
+    if (!b.data.length) continue;
+    g.fillStyle = b.m.color; g.fillRect(lx, T + 6, 14, 3);
+    g.fillStyle = '#1b2532'; g.fillText(b.m.name, lx + 18, T + 8); lx += 18 + g.measureText(b.m.name).width + 14;
+  }
+}
+
+/* ---- Kamera ---- */
+function fitCamera(reset){
+  const dir = reset ? new THREE.Vector3(0, 0.66, 1).normalize() : camera.position.clone().sub(controls.target).normalize();
+  if (reset) controls.target.set(1.5, 4, -3);
+  const vf = THREE.MathUtils.degToRad(camera.fov)/2;
+  const d = Math.max(20/Math.tan(vf), 25/(Math.tan(vf)*camera.aspect));
+  camera.position.copy(controls.target).addScaledVector(dir, d);
+  controls.update();
+}
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix();
+  fitCamera(!resize.done); resize.done = true; drawChart();
+}
+new ResizeObserver(resize).observe(stage);
+
+/* ---- Antippen eines Korbs ---- */
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = { x:e.clientX, y:e.clientY, t:performance.now() }; });
+canvas.addEventListener('pointerup', e => {
+  if (!down) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
+  if (moved > 8 || dt > 500) return;
+  const r = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - r.left)/r.width*2 - 1, -((e.clientY - r.top)/r.height)*2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(B3.map(x => x.smp.hit), false);
+  if (hits.length) transfer(hits[0].object.userData.idx);
+});
+
+/* ================= Hauptschleife ================= */
+const clock = new THREE.Clock();
+let uiAcc = 0, chartAcc = 0;
+const tmpV = new THREE.Vector3();
+
+function placeTag(el, pos){
+  tmpV.copy(pos).project(camera);
+  if (tmpV.z > 1){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.style.left = ((tmpV.x + 1)/2*stage.clientWidth) + 'px';
+  el.style.top  = ((1 - tmpV.y)/2*stage.clientHeight) + 'px';
+}
+
+function frame(){
+  const dtReal = Math.min(clock.getDelta(), 0.1);
+  const simDt = dtReal*S.speed;
+  if (simDt > 0){ const n = Math.ceil(simDt/0.05); for (let k=0;k<n;k++) simStep(simDt/n); }
+
+  // Umsetz-Animation (in Echtzeit)
+  S.beakers.forEach((b,i) => {
+    if (b.loc === 'moving' || (b.anim && b.loc === 'beaker')){
+      if (S.speed > 0) b.anim.t += dtReal;
+      const p = samplePath(i, Math.min(b.anim.t, ANIM_LEN));
+      B3[i].smp.group.position.copy(p);
+      if (b.loc === 'moving'){
+        b.Tb -= H_AIR*(b.Tb - ROOM)*dtReal/(M_BODY*b.m.c);
+        const waterTop = BK.base + M_WATER/BK_AREA;
+        if (b.anim.t > 2.2 && p.y < waterTop){ b.loc = 'beaker'; b.tIn = 0; b.nextRec = 0; b.data = [[0, b.Tw]]; b.max = Math.round(b.Tw*10)/10; B3[i].rippleT = 0; updateUI(true); }
+      }
+      if (b.anim.t >= ANIM_LEN) b.anim = null;
+    }
+  });
+
+  // Wasserstände (Verdrängung)
+  S.beakers.forEach((b,i) => {
+    const smp = B3[i].smp;
+    let vol = M_WATER;
+    if (b.loc !== 'bath'){
+      const base = M_WATER/BK_AREA + BK.base;
+      const sub = clamp((base - smp.group.position.y)/smp.pileH, 0, 1);
+      vol += sub*smp.vol;
+    }
+    B3[i].water.scale.y = vol/BK_AREA;
+    const R = B3[i].ripple;
+    if (B3[i].rippleT < 1.4){
+      B3[i].rippleT += dtReal; const u = B3[i].rippleT/1.4;
+      R.position.y = BK.base + vol/BK_AREA + 0.02; R.scale.setScalar(1 + u*1.6); R.material.opacity = 0.7*(1 - u);
+    } else R.material.opacity = 0;
+  });
+  let bathVol = BATH_AREA*BATH.water;
+  S.beakers.forEach((b,i) => {
+    const smp = B3[i].smp;
+    if (b.loc === 'bath') bathVol += smp.vol;
+    else if (b.loc === 'moving'){ const sub = clamp((BATH_BASE + BATH.water - smp.group.position.y)/smp.pileH, 0, 1); bathVol += sub*smp.vol; }
+  });
+  const bathH = bathVol/BATH_AREA;
+  bathWater.scale.y = bathH;
+
+  // Heizplatte
+  const heatingNow = S.heating;
+  plateMat.emissiveIntensity = heatingNow ? 0.18 + 0.05*Math.sin(performance.now()/300) : 0;
+  lampMat.emissiveIntensity = heatingNow ? 2.2 : 0;
+
+  // Dampf und Blasen
+  if (!S.thermal && S.speed > 0){
+    const top = BATH_BASE + bathH;
+    bubbleAcc += dtReal*Math.max(0, (S.bathT - 78)/22)*28;
+    while (bubbleAcc > 1){
+      bubbleAcc -= 1;
+      const s = bubbles.find(x => !x.userData.active);
+      if (s){ const a = Math.random()*Math.PI*2, r = Math.sqrt(Math.random())*(BATH.ri - 0.6);
+        s.position.set(BATH.x + Math.cos(a)*r, BATH_BASE + 0.2, BATH.z + Math.sin(a)*r); s.userData.active = true; s.userData.v = 3 + Math.random()*4; s.visible = true;
+        s.scale.setScalar(0.6 + Math.random()*0.8); }
+    }
+    for (const s of bubbles) if (s.userData.active){ s.position.y += s.userData.v*dtReal; if (s.position.y > top - 0.1){ s.userData.active = false; s.visible = false; } }
+    steamAcc += dtReal*Math.max(0, (S.bathT - 88)/12)*12;
+    while (steamAcc > 1){
+      steamAcc -= 1;
+      const s = steam.find(x => !x.visible);
+      if (s){ const a = Math.random()*Math.PI*2, r = Math.sqrt(Math.random())*(BATH.ri - 1);
+        s.position.set(BATH.x + Math.cos(a)*r, top + 0.5, BATH.z + Math.sin(a)*r); s.userData.life = 0; s.userData.max = 2.5 + Math.random()*1.5; s.visible = true; }
+    }
+    for (const s of steam) if (s.visible){
+      s.userData.life += dtReal; const u = s.userData.life/s.userData.max;
+      if (u >= 1){ s.visible = false; continue; }
+      s.position.y += dtReal*(2.5 + u*2); s.position.x += dtReal*0.6*Math.sin(u*6 + s.id);
+      s.scale.setScalar(1.5 + u*5); s.material.opacity = 0.45*Math.sin(Math.PI*u);
+    }
+  }
+
+  // Anzeigen
+  S.beakers.forEach((b,i) => B3[i].th.lcd.set(b.Tw));
+  bathTh.lcd.set(S.bathT);
+  if (S.thermal) updateThermalColors();
+
+  // Schilder
+  S.beakers.forEach((b,i) => {
+    const el = tags[i];
+    if (b.loc === 'bath'){ placeTag(el, tmpV.set(0,0,0).copy(B3[i].smp.group.position).add({ x:0, y:B3[i].smp.H + 4.8, z:0 })); }
+    else el.style.display = 'none';
+  });
+  placeTag(bathTag, new THREE.Vector3(BATH.x + 7.4, BATH.y + BATH.H + 1.2, BATH.z + 3));
+
+  uiAcc += dtReal; chartAcc += dtReal;
+  if (uiAcc > 0.1){ uiAcc = 0; updateUI(); }
+  if (chartAcc > 0.15){ chartAcc = 0; drawChart(); }
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+updateUI(true);
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
